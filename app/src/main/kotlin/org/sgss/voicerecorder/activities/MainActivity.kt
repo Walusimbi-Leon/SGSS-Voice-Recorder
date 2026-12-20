@@ -9,7 +9,6 @@ import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import me.grantland.widget.AutofitHelper
 import org.fossify.commons.extensions.appLaunched
-import org.fossify.commons.extensions.checkAppSideloading
 import org.fossify.commons.extensions.getBottomNavigationBackgroundColor
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.launchViewIntent
@@ -32,6 +31,7 @@ import org.sgss.voicerecorder.databinding.ActivityMainBinding
 import org.sgss.voicerecorder.extensions.config
 import org.sgss.voicerecorder.extensions.deleteExpiredTrashedRecordings
 import org.sgss.voicerecorder.extensions.ensureStoragePermission
+import org.sgss.voicerecorder.extensions.pickRecordingsFolder
 import org.sgss.voicerecorder.helpers.STOP_AMPLITUDE_UPDATE
 import org.sgss.voicerecorder.models.Events
 import org.sgss.voicerecorder.services.RecorderService
@@ -56,10 +56,6 @@ class MainActivity : SimpleActivity() {
         refreshMenuItems()
 
         setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.mainTabsHolder))
-
-        if (checkAppSideloading()) {
-            return
-        }
 
         if (savedInstanceState == null) {
             deleteExpiredTrashedRecordings()
@@ -151,6 +147,11 @@ class MainActivity : SimpleActivity() {
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.more_apps_from_us -> launchViewIntent(getString(R.string.github_url))
+                R.id.save_recordings_folder -> pickRecordingsFolder {
+                    EventBus.getDefault().post(Events.RecordingCompleted())
+                    EventBus.getDefault().post(Events.RecordingTrashUpdated())
+                    getPagerAdapter()?.onResume()
+                }
                 R.id.settings -> launchSettings()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false

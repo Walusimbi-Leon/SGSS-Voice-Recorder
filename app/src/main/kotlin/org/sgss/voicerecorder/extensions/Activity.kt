@@ -1,7 +1,9 @@
 package org.sgss.voicerecorder.extensions
 
 import android.app.Activity
+import android.content.ContentValues
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.view.WindowManager
 import androidx.core.net.toUri
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -17,6 +19,7 @@ import org.fossify.commons.helpers.MONTH_SECONDS
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isRPlus
 import org.fossify.commons.models.FileDirItem
+import org.sgss.voicerecorder.dialogs.MoveRecordingsDialog
 import org.sgss.voicerecorder.dialogs.StoragePermissionDialog
 import org.sgss.voicerecorder.models.Recording
 import java.io.File
@@ -30,7 +33,10 @@ fun Activity.setKeepScreenAwake(keepScreenOn: Boolean) {
 }
 
 fun BaseSimpleActivity.ensureStoragePermission(callback: (result: Boolean) -> Unit) {
-    if (isRPlus() && !hasProperStoredFirstParentUri(config.saveRecordingsFolder)) {
+    if (isRPlus() &&
+        !isDefaultMediaStoreFolder(config.saveRecordingsFolder) &&
+        !hasProperStoredFirstParentUri(config.saveRecordingsFolder)
+    ) {
         StoragePermissionDialog(this) {
             launchFolderPicker(config.saveRecordingsFolder) { newPath ->
                 if (!newPath.isNullOrEmpty()) {
@@ -43,6 +49,32 @@ fun BaseSimpleActivity.ensureStoragePermission(callback: (result: Boolean) -> Un
         }
     } else {
         callback(true)
+    }
+}
+
+fun BaseSimpleActivity.pickRecordingsFolder(onFolderChanged: (() -> Unit)? = null) {
+    val currentFolder = config.saveRecordingsFolder
+    launchFolderPicker(currentFolder) { newFolder ->
+        if (!newFolder.isNullOrEmpty()) {
+            ensureBackgroundThread {
+                val hasRecordings = hasRecordings()
+                runOnUiThread {
+                    if (newFolder != currentFolder && hasRecordings) {
+                        MoveRecordingsDialog(
+                            activity = this,
+                            previousFolder = currentFolder,
+                            newFolder = newFolder
+                        ) {
+                            config.saveRecordingsFolder = newFolder
+                            onFolderChanged?.invoke()
+                        }
+                    } else {
+                        config.saveRecordingsFolder = newFolder
+                        onFolderChanged?.invoke()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -68,7 +100,6 @@ fun BaseSimpleActivity.launchFolderPicker(
                     callback(null)
                     return@handleSAFDialogSdk30
                 }
-
                 callback(path)
             }
         }
@@ -83,7 +114,12 @@ fun BaseSimpleActivity.deleteRecordings(
         if (isRPlus()) {
             val resolver = contentResolver
             recordingsToRemove.forEach {
-                DocumentsContract.deleteDocument(resolver, it.path.toUri())
+                val uri = it.path.toUri()
+                if (uri.isMediaStoreUri()) {
+                    resolver.delete(uri, null, null)
+                } else {
+                    DocumentsContract.deleteDocument(resolver, uri)
+                }
             }
         } else {
             recordingsToRemove.forEach {
@@ -91,7 +127,6 @@ fun BaseSimpleActivity.deleteRecordings(
                 deleteFile(fileDirItem)
             }
         }
-
         callback(true)
     }
 }
@@ -99,22 +134,59 @@ fun BaseSimpleActivity.deleteRecordings(
 fun BaseSimpleActivity.trashRecordings(
     recordingsToMove: Collection<Recording>,
     callback: (success: Boolean) -> Unit
-) = moveRecordings(
-    recordingsToMove = recordingsToMove,
-    sourceParent = config.saveRecordingsFolder,
-    destinationParent = getOrCreateTrashFolder(),
-    callback = callback
-)
+) {
+    if (isRPlus() && recordingsToMove.any { it.path.toUri().isMediaStoreUri() }) {
+        setMediaStoreTrashed(recordingsToMove, trashed = true, callback = callback)
+    } else {
+        moveRecordings(
+            recordingsToMove = recordingsToMove,
+            sourceParent = config.saveRecordingsFolder,
+            destinationParent = getOrCreateTrashFolder(),
+            callback = callback
+        )
+    }
+}
 
 fun BaseSimpleActivity.restoreRecordings(
     recordingsToRestore: Collection<Recording>,
     callback: (success: Boolean) -> Unit
-) = moveRecordings(
-    recordingsToMove = recordingsToRestore,
-    sourceParent = getOrCreateTrashFolder(),
-    destinationParent = config.saveRecordingsFolder,
-    callback = callback
-)
+) {
+    if (isRPlus() && recordingsToRestore.any { it.path.toUri().isMediaStoreUri() }) {
+        setMediaStoreTrashed(recordingsToRestore, trashed = false, callback = callback)
+    } else {
+        moveRecordings(
+            recordingsToMove = recordingsToRestore,
+            sourceParent = getOrCreateTrashFolder(),
+            destinationParent = config.saveRecordingsFolder,
+            callback = callback
+        )
+    }
+}
+
+private fun BaseSimpleActivity.setMediaStoreTrashed(
+    recordings: Collection<Recording>,
+    trashed: Boolean,
+    callback: (success: Boolean) -> Unit
+) {
+    ensureBackgroundThread {
+        if (isRPlus()) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_TRASHED, if (trashed) 1 else 0)
+            }
+            recordings.forEach { recording ->
+                val uri = recording.path.toUri()
+                try {
+                    contentResolver.update(uri, values, null, null)
+                } catch (_: Exception) {
+                    if (trashed) {
+                        contentResolver.delete(uri, null, null)
+                    }
+                }
+            }
+        }
+        callback(true)
+    }
+}
 
 fun BaseSimpleActivity.moveRecordings(
     recordingsToMove: Collection<Recording>,
@@ -147,35 +219,60 @@ private fun BaseSimpleActivity.moveRecordingsSAF(
 ) {
     ensureBackgroundThread {
         val contentResolver = contentResolver
-        val sourceParentDocumentUri = createDocumentUriUsingFirstParentTreeUri(sourceParent)
-        val destinationParentDocumentUri =
-            createDocumentUriUsingFirstParentTreeUri(destinationParent)
-
-        if (!getDoesFilePathExistSdk30(destinationParent)) {
+        val destHasSaf = hasProperStoredFirstParentUri(destinationParent)
+        val sourceHasSaf = hasProperStoredFirstParentUri(sourceParent)
+        if (destHasSaf && !getDoesFilePathExistSdk30(destinationParent)) {
             createSAFDirectorySdk30(destinationParent)
         }
 
         recordings.forEach { recording ->
+            val sourceUri = recording.path.toUri()
+            val canFastMove =
+                sourceHasSaf && destHasSaf && !sourceUri.isMediaStoreUri()
+            if (canFastMove) {
+                try {
+                    val sourceParentDocumentUri = createDocumentUriUsingFirstParentTreeUri(sourceParent)
+                    val destinationParentDocumentUri =
+                        createDocumentUriUsingFirstParentTreeUri(destinationParent)
+                    DocumentsContract.moveDocument(
+                        contentResolver,
+                        sourceUri,
+                        sourceParentDocumentUri,
+                        destinationParentDocumentUri
+                    )
+                    return@forEach
+                } catch (@Suppress("SwallowedException") e: IllegalStateException) {
+                    // Fall through to stream copy
+                }
+            }
+
             try {
-                DocumentsContract.moveDocument(
-                    contentResolver,
-                    recording.path.toUri(),
-                    sourceParentDocumentUri,
-                    destinationParentDocumentUri
-                )
-            } catch (@Suppress("SwallowedException") e: IllegalStateException) {
-                val sourceUri = recording.path.toUri()
-                contentResolver.openInputStream(sourceUri)?.use { inputStream ->
+                val targetUri = if (destHasSaf) {
                     val targetPath = File(destinationParent, recording.title).absolutePath
-                    val targetUri = createDocumentFile(targetPath) ?: return@forEach
+                    createDocumentFile(targetPath)
+                } else {
+                    insertMediaStoreRecording(recording.title, destinationParent)
+                } ?: return@forEach
+
+                contentResolver.openInputStream(sourceUri)?.use { inputStream ->
                     contentResolver.openOutputStream(targetUri)?.use { outputStream ->
                         inputStream.copyTo(outputStream)
                     }
+                }
+                if (targetUri.isMediaStoreUri()) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.IS_PENDING, 0)
+                    }
+                    contentResolver.update(targetUri, values, null, null)
+                }
+                if (sourceUri.isMediaStoreUri()) {
+                    contentResolver.delete(sourceUri, null, null)
+                } else {
                     DocumentsContract.deleteDocument(contentResolver, sourceUri)
                 }
+            } catch (_: Exception) {
             }
         }
-
         callback(true)
     }
 }

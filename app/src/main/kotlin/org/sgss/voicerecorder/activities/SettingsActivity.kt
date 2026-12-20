@@ -24,12 +24,10 @@ import org.fossify.commons.models.RadioItem
 import org.sgss.voicerecorder.R
 import org.sgss.voicerecorder.databinding.ActivitySettingsBinding
 import org.sgss.voicerecorder.dialogs.FilenamePatternDialog
-import org.sgss.voicerecorder.dialogs.MoveRecordingsDialog
 import org.sgss.voicerecorder.extensions.config
 import org.sgss.voicerecorder.extensions.deleteTrashedRecordings
 import org.sgss.voicerecorder.extensions.getAllRecordings
-import org.sgss.voicerecorder.extensions.hasRecordings
-import org.sgss.voicerecorder.extensions.launchFolderPicker
+import org.sgss.voicerecorder.extensions.pickRecordingsFolder
 import org.sgss.voicerecorder.helpers.BITRATES
 import org.sgss.voicerecorder.helpers.DEFAULT_BITRATE
 import org.sgss.voicerecorder.helpers.DEFAULT_SAMPLING_RATE
@@ -140,30 +138,8 @@ class SettingsActivity : SimpleActivity() {
             getString(R.string.save_recordings_in)
         binding.settingsSaveRecordings.text = humanizePath(config.saveRecordingsFolder)
         binding.settingsSaveRecordingsHolder.setOnClickListener {
-            val currentFolder = config.saveRecordingsFolder
-            launchFolderPicker(currentFolder) { newFolder ->
-                if (!newFolder.isNullOrEmpty()) {
-                    ensureBackgroundThread {
-                        val hasRecordings = hasRecordings()
-                        runOnUiThread {
-                            if (newFolder != currentFolder && hasRecordings) {
-                                MoveRecordingsDialog(
-                                    activity = this,
-                                    previousFolder = currentFolder,
-                                    newFolder = newFolder
-                                ) {
-                                    config.saveRecordingsFolder = newFolder
-                                    binding.settingsSaveRecordings.text =
-                                        humanizePath(config.saveRecordingsFolder)
-                                }
-                            } else {
-                                config.saveRecordingsFolder = newFolder
-                                binding.settingsSaveRecordings.text =
-                                    humanizePath(config.saveRecordingsFolder)
-                            }
-                        }
-                    }
-                }
+            pickRecordingsFolder {
+                binding.settingsSaveRecordings.text = humanizePath(config.saveRecordingsFolder)
             }
         }
     }

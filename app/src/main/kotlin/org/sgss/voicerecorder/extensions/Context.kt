@@ -2,6 +2,8 @@ package org.sgss.voicerecorder.extensions
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,8 +11,11 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import androidx.core.graphics.createBitmap
 import androidx.documentfile.provider.DocumentFile
 import org.fossify.commons.extensions.createFirstParentTreeUri
@@ -22,6 +27,7 @@ import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getMimeType
 import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getSAFDocumentId
+import org.fossify.commons.extensions.hasProperStoredFirstParentUri
 import org.fossify.commons.extensions.internalStoragePath
 import org.fossify.commons.extensions.isAudioFast
 import org.fossify.commons.helpers.isQPlus
@@ -36,12 +42,22 @@ import org.sgss.voicerecorder.models.Recording
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 val Context.config: Config get() = Config.newInstance(applicationContext)
 
 val Context.trashFolder
     get() = "${config.saveRecordingsFolder}/.trash"
+
+fun Uri.isMediaStoreUri(): Boolean = authority == MediaStore.AUTHORITY
+
+fun Context.isDefaultMediaStoreFolder(folder: String = config.saveRecordingsFolder): Boolean {
+    return isRPlus() && (
+        folder == getDefaultRecordingsFolder() ||
+            folder == "$internalStoragePath/${Environment.DIRECTORY_MUSIC}/$DEFAULT_RECORDINGS_FOLDER"
+        )
+}
 
 fun Context.drawableToBitmap(drawable: Drawable): Bitmap {
     val size = (60 * resources.displayMetrics.density).toInt()
@@ -75,6 +91,7 @@ fun Context.getOrCreateTrashFolder(): String {
     if (!folder.exists()) {
         folder.mkdir()
     }
+
     return trashFolder
 }
 
@@ -84,20 +101,58 @@ fun Context.getDefaultRecordingsFolder(): String {
 }
 
 fun Context.getDefaultRecordingsRelativePath(): String {
-    return if (isQPlus()) {
-        "${Environment.DIRECTORY_MUSIC}/$DEFAULT_RECORDINGS_FOLDER"
-    } else {
-        getString(R.string.app_name)
+    return when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> Environment.DIRECTORY_RECORDINGS
+        isQPlus() -> "${Environment.DIRECTORY_MUSIC}/$DEFAULT_RECORDINGS_FOLDER"
+        else -> getString(R.string.app_name)
     }
+}
+
+fun Context.getMediaStoreRelativePath(folder: String = config.saveRecordingsFolder): String {
+    val prefix = "${internalStoragePath.trimEnd('/')}/"
+    val relative = if (folder.startsWith(prefix)) {
+        folder.removePrefix(prefix)
+    } else {
+        getDefaultRecordingsRelativePath()
+    }.trim('/')
+    return "$relative/"
+}
+
+fun getAudioMimeType(filename: String): String {
+    return when (filename.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+        "m4a" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        "ogg", "opus" -> "audio/ogg"
+        else -> "audio/mp4"
+    }
+}
+
+fun Context.insertMediaStoreRecording(
+    displayName: String,
+    folder: String = config.saveRecordingsFolder
+): Uri? {
+    if (!isRPlus()) return null
+    val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val values = ContentValues().apply {
+        put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+        put(MediaStore.Audio.Media.MIME_TYPE, getAudioMimeType(displayName))
+        put(MediaStore.Audio.Media.RELATIVE_PATH, getMediaStoreRelativePath(folder))
+        put(MediaStore.Audio.Media.IS_PENDING, 1)
+    }
+    return contentResolver.insert(collection, values)
 }
 
 fun Context.hasRecordings(): Boolean {
     val recordingsFolder = config.saveRecordingsFolder
     return if (isRPlus()) {
-        getDocumentSdk30(recordingsFolder)
-            ?.listFiles()
-            ?.any { it.isAudioRecording() }
-            ?: false
+        if (hasProperStoredFirstParentUri(recordingsFolder)) {
+            getDocumentSdk30(recordingsFolder)
+                ?.listFiles()
+                ?.any { it.isAudioRecording() }
+                ?: false
+        } else {
+            getMediaStoreRecordings(trashed = false).isNotEmpty()
+        }
     } else {
         File(recordingsFolder)
             .listFiles()
@@ -108,18 +163,83 @@ fun Context.hasRecordings(): Boolean {
 
 fun Context.getAllRecordings(trashed: Boolean = false): ArrayList<Recording> {
     return if (isRPlus()) {
-        val recordings = arrayListOf<Recording>()
-        recordings.addAll(getRecordings(trashed))
-        if (trashed) {
-            // Return recordings trashed using MediaStore, this won't be needed in the future
-            @Suppress("DEPRECATION")
-            recordings.addAll(getMediaStoreTrashedRecordings())
+        if (hasProperStoredFirstParentUri(config.saveRecordingsFolder)) {
+            val recordings = arrayListOf<Recording>()
+            recordings.addAll(getRecordings(trashed))
+            if (trashed) {
+                // Return recordings trashed using MediaStore, this won't be needed in the future
+                @Suppress("DEPRECATION")
+                recordings.addAll(getMediaStoreTrashedRecordings())
+            }
+            recordings
+        } else {
+            getMediaStoreRecordings(trashed)
         }
-
-        recordings
     } else {
         getLegacyRecordings(trashed)
     }
+}
+
+private fun Context.getMediaStoreRecordings(trashed: Boolean = false): ArrayList<Recording> {
+    val recordings = ArrayList<Recording>()
+    if (!isRPlus()) return recordings
+
+    val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val relativeWithSlash = getMediaStoreRelativePath(config.saveRecordingsFolder)
+    val relativeWithoutSlash = relativeWithSlash.trimEnd('/')
+    val projection = arrayOf(
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.DISPLAY_NAME,
+        MediaStore.Audio.Media.DATE_MODIFIED,
+        MediaStore.Audio.Media.DURATION,
+        MediaStore.Audio.Media.SIZE
+    )
+    val selection =
+        "(${MediaStore.Audio.Media.RELATIVE_PATH} = ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} = ?) AND ${MediaStore.Audio.Media.IS_PENDING} = 0"
+    val selectionArgs = arrayOf(relativeWithSlash, relativeWithoutSlash)
+    val queryArgs = Bundle().apply {
+        putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+        putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+        putInt(
+            MediaStore.QUERY_ARG_MATCH_TRASHED,
+            if (trashed) MediaStore.MATCH_ONLY else MediaStore.MATCH_EXCLUDE
+        )
+    }
+
+    try {
+        contentResolver.query(collection, projection, queryArgs, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val dateIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+            val durationIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idIdx)
+                val rawName = cursor.getString(nameIdx) ?: continue
+                val title = if (trashed) {
+                    "^\\.trashed-\\d+-".toRegex().replace(rawName, "")
+                } else {
+                    rawName
+                }
+                val contentUri = ContentUris.withAppendedId(collection, id)
+                val timestamp = cursor.getLong(dateIdx) * 1000L
+                val durationSec = (cursor.getLong(durationIdx) / 1000.0).roundToInt()
+                val size = cursor.getLong(sizeIdx).toInt()
+                recordings.add(
+                    Recording(
+                        id = contentUri.toString().hashCode(),
+                        title = title,
+                        path = contentUri.toString(),
+                        timestamp = timestamp,
+                        duration = durationSec,
+                        size = size
+                    )
+                )
+            }
+        }
+    } catch (_: Exception) {
+    }
+    return recordings
 }
 
 private fun Context.getRecordings(trashed: Boolean = false): ArrayList<Recording> {
@@ -166,8 +286,8 @@ private fun Context.getLegacyRecordings(trashed: Boolean = false): ArrayList<Rec
     } else {
         config.saveRecordingsFolder
     }
-    val files = File(folder).listFiles() ?: return recordings
 
+    val files = File(folder).listFiles() ?: return recordings
     files.filter { it.isAudioFast() }.forEach {
         val id = it.hashCode()
         val title = it.name
@@ -186,6 +306,7 @@ private fun Context.getLegacyRecordings(trashed: Boolean = false): ArrayList<Rec
             )
         )
     }
+
     return recordings
 }
 
@@ -243,7 +364,6 @@ fun Context.createDocumentFile(path: String): Uri? {
 fun Context.getFormattedFilename(): String {
     val pattern = config.filenamePattern
     val calendar = Calendar.getInstance()
-
     val year = calendar.get(Calendar.YEAR).toString()
     val month = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.MONTH) + 1)
     val day = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.DAY_OF_MONTH))

@@ -6,11 +6,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentValues
 import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.IBinder
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import org.fossify.commons.extensions.createDocumentUriUsingFirstParentTreeUri
@@ -20,6 +22,7 @@ import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getLaunchIntent
 import org.fossify.commons.extensions.getMimeType
 import org.fossify.commons.extensions.getParentPath
+import org.fossify.commons.extensions.hasProperStoredFirstParentUri
 import org.fossify.commons.extensions.isPathOnSD
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
@@ -30,6 +33,7 @@ import org.sgss.voicerecorder.R
 import org.sgss.voicerecorder.activities.SplashActivity
 import org.sgss.voicerecorder.extensions.config
 import org.sgss.voicerecorder.extensions.getFormattedFilename
+import org.sgss.voicerecorder.extensions.insertMediaStoreRecording
 import org.sgss.voicerecorder.extensions.updateWidgets
 import org.sgss.voicerecorder.helpers.CANCEL_RECORDING
 import org.sgss.voicerecorder.helpers.EXTENSION_MP3
@@ -52,14 +56,12 @@ import java.util.TimerTask
 class RecorderService : Service() {
     companion object {
         var isRunning = false
-
         private const val AMPLITUDE_UPDATE_MS = 75L
     }
 
-
     private var recordingPath = ""
     private var resultUri: Uri? = null
-
+    private var isMediaStoreRecording = false
     private var duration = 0
     private var status = RECORDING_STOPPED
     private var durationTimer = Timer()
@@ -98,14 +100,18 @@ class RecorderService : Service() {
             return
         }
 
-        val defaultFolder = File(config.saveRecordingsFolder)
-        if (!defaultFolder.exists()) {
-            defaultFolder.mkdir()
+        val recordingFolder = config.saveRecordingsFolder
+        if (!isRPlus() || hasProperStoredFirstParentUri(recordingFolder)) {
+            val defaultFolder = File(recordingFolder)
+            if (!defaultFolder.exists()) {
+                defaultFolder.mkdir()
+            }
         }
 
-        val recordingFolder = defaultFolder.absolutePath
-        recordingPath = "$recordingFolder/${getFormattedFilename()}.${config.getExtension()}"
+        val displayName = "${getFormattedFilename()}.${config.getExtension()}"
+        recordingPath = "$recordingFolder/$displayName"
         resultUri = null
+        isMediaStoreRecording = false
 
         try {
             recorder = if (recordMp3()) {
@@ -115,11 +121,20 @@ class RecorderService : Service() {
             }
 
             if (isRPlus()) {
-                val fileUri = createDocumentUriUsingFirstParentTreeUri(recordingPath)
-                createSAFFileSdk30(recordingPath)
-                resultUri = fileUri
-                contentResolver.openFileDescriptor(fileUri, "w")!!
-                    .use { recorder?.setOutputFile(it) }
+                if (hasProperStoredFirstParentUri(recordingFolder)) {
+                    val fileUri = createDocumentUriUsingFirstParentTreeUri(recordingPath)
+                    createSAFFileSdk30(recordingPath)
+                    resultUri = fileUri
+                    contentResolver.openFileDescriptor(fileUri, "w")!!
+                        .use { recorder?.setOutputFile(it) }
+                } else {
+                    val fileUri = insertMediaStoreRecording(displayName, recordingFolder)
+                        ?: throw IllegalStateException("Failed to create recording in MediaStore")
+                    resultUri = fileUri
+                    isMediaStoreRecording = true
+                    contentResolver.openFileDescriptor(fileUri, "w")!!
+                        .use { recorder?.setOutputFile(it) }
+                }
             } else if (isPathOnSD(recordingPath)) {
                 var document = getDocumentFile(recordingPath.getParentPath())
                 document = document?.createFile("", recordingPath.getFilenameFromPath())
@@ -146,15 +161,26 @@ class RecorderService : Service() {
 
             startAmplitudeUpdates()
         } catch (e: Exception) {
+            if (isMediaStoreRecording && resultUri != null) {
+                try {
+                    contentResolver.delete(resultUri!!, null, null)
+                } catch (_: Exception) {
+                }
+                resultUri = null
+                isMediaStoreRecording = false
+            }
             showErrorToast(e)
-            stopRecording()
+            stopRecording(failed = true)
         }
     }
 
-    private fun stopRecording() {
+    private fun stopRecording(failed: Boolean = false) {
         durationTimer.cancel()
         amplitudeTimer.cancel()
         status = RECORDING_STOPPED
+
+        val pendingUri = if (isMediaStoreRecording) resultUri else null
+        isMediaStoreRecording = false
 
         recorder?.apply {
             try {
@@ -172,12 +198,30 @@ class RecorderService : Service() {
                 e.printStackTrace()
             }
 
-            ensureBackgroundThread {
-                scanRecording()
-                EventBus.getDefault().post(Events.RecordingCompleted())
+            if (!failed) {
+                ensureBackgroundThread {
+                    if (pendingUri != null) {
+                        finalizeMediaStoreRecording(pendingUri)
+                    } else {
+                        scanRecording()
+                    }
+                    EventBus.getDefault().post(Events.RecordingCompleted())
+                }
             }
         }
         recorder = null
+    }
+
+    private fun finalizeMediaStoreRecording(uri: Uri) {
+        try {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.IS_PENDING, 0)
+            }
+            contentResolver.update(uri, values, null, null)
+            recordingSavedSuccessfully(uri)
+        } catch (e: Exception) {
+            showErrorToast(e)
+        }
     }
 
     private fun cancelRecording() {
@@ -192,15 +236,20 @@ class RecorderService : Service() {
             } catch (ignored: Exception) {
             }
         }
-
         recorder = null
         if (isRPlus()) {
-            val recordingUri = createDocumentUriUsingFirstParentTreeUri(recordingPath)
-            DocumentsContract.deleteDocument(contentResolver, recordingUri)
+            val uri = resultUri
+            if (isMediaStoreRecording && uri != null) {
+                contentResolver.delete(uri, null, null)
+            } else {
+                val recordingUri = createDocumentUriUsingFirstParentTreeUri(recordingPath)
+                DocumentsContract.deleteDocument(contentResolver, recordingUri)
+            }
         } else {
             File(recordingPath).delete()
         }
-
+        isMediaStoreRecording = false
+        resultUri = null
         EventBus.getDefault().post(Events.RecordingCompleted())
         stopSelf()
     }
@@ -245,7 +294,6 @@ class RecorderService : Service() {
                 toast(org.fossify.commons.R.string.unknown_error_occurred)
                 return@scanFile
             }
-
             recordingSavedSuccessfully(resultUri ?: uri)
         }
     }
@@ -280,7 +328,6 @@ class RecorderService : Service() {
         val channelId = "simple_recorder"
         val label = getString(R.string.app_name)
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-
         NotificationChannel(channelId, label, NotificationManager.IMPORTANCE_DEFAULT).apply {
             setSound(null, null)
             notificationManager.createNotificationChannel(this)

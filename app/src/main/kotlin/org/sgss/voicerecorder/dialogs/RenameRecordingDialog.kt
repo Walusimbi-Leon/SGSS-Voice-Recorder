@@ -1,6 +1,9 @@
 package org.sgss.voicerecorder.dialogs
 
+import android.content.ContentValues
+import android.provider.MediaStore
 import androidx.appcompat.app.AlertDialog
+import androidx.core.net.toUri
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getFilenameExtension
@@ -17,6 +20,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isRPlus
 import org.sgss.voicerecorder.databinding.DialogRenameRecordingBinding
 import org.sgss.voicerecorder.extensions.config
+import org.sgss.voicerecorder.extensions.isMediaStoreUri
 import org.sgss.voicerecorder.models.Events
 import org.sgss.voicerecorder.models.Recording
 import org.greenrobot.eventbus.EventBus
@@ -31,6 +35,7 @@ class RenameRecordingDialog(
         val binding = DialogRenameRecordingBinding.inflate(activity.layoutInflater).apply {
             renameRecordingTitle.setText(recording.title.substringBeforeLast('.'))
         }
+
         val view = binding.root
 
         activity.getAlertDialogBuilder()
@@ -75,14 +80,24 @@ class RenameRecordingDialog(
     private fun renameRecording(recording: Recording, newTitle: String) {
         val oldExtension = recording.title.getFilenameExtension()
         val newDisplayName = "${newTitle.removeSuffix(".$oldExtension")}.$oldExtension"
-
         try {
-            val path = "${activity.config.saveRecordingsFolder}/${recording.title}"
-            val newPath = "${path.getParentPath()}/$newDisplayName"
-            activity.handleSAFDialogSdk30(path) {
-                val success = activity.renameDocumentSdk30(path, newPath)
-                if (success) {
+            val uri = recording.path.toUri()
+            if (uri.isMediaStoreUri()) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, newDisplayName)
+                }
+                val updated = activity.contentResolver.update(uri, values, null, null)
+                if (updated > 0) {
                     EventBus.getDefault().post(Events.RecordingCompleted())
+                }
+            } else {
+                val path = "${activity.config.saveRecordingsFolder}/${recording.title}"
+                val newPath = "${path.getParentPath()}/$newDisplayName"
+                activity.handleSAFDialogSdk30(path) {
+                    val success = activity.renameDocumentSdk30(path, newPath)
+                    if (success) {
+                        EventBus.getDefault().post(Events.RecordingCompleted())
+                    }
                 }
             }
         } catch (e: Exception) {
