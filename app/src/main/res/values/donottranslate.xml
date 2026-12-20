@@ -1,0 +1,19 @@
+<resources>
+    <string name="package_name">org.sgss.voicerecorder</string>
+    <string name="app_name">SGSS Voice Recorder</string>
+    <string name="my_email" translatable="false">walusimbileon2@gmail.com</string>
+    <string name="my_fake_email" translatable="false">walusimbileon2@gmail.com</string>
+    <string name="donate_url" translatable="false">https://donate-to-sgss.pages.dev/</string>
+    <string name="github_url" translatable="false">https://www.github.com/Walusimbi-Leon</string>
+    <string name="amazon_url" translatable="false">https://www.amazon.com/author/walusimbileon</string>
+    <string name="linkedin_url" translatable="false">https://www.linkedin.com/in/walusimbileon</string>
+    <string name="sgss_linkedin_url" translatable="false">https://www.linkedin.com/company/sgss-org</string>
+    <string name="discord_url" translatable="false">https://discord.gg/sRdgEJmDwp</string>
+    <string name="m4a">m4a</string>
+    <string name="mp3">mp3</string>
+    <string name="mp3_experimental">mp3 (Experimental)</string>
+    <string name="ogg">ogg</string>
+    <string name="ogg_opus">ogg (Opus)</string>
+    <string name="bitrate_value">%d kbps</string>
+    <string name="sampling_rate_value">%d Hz</string>
+</resources>

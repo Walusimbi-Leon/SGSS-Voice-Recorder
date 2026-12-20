@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Studio condenser microphone capsule with grille cutouts -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M256,156 C234,156 216,174 216,196 L216,204 L240,204 C243.3,204 246,206.7 246,210 C246,213.3 243.3,216 240,216 L216,216 L216,228 L240,228 C243.3,228 246,230.7 246,234 C246,237.3 243.3,240 240,240 L216,240 L216,252 C216,274 234,292 256,292 C278,292 296,274 296,252 L296,240 L272,240 C268.7,240 266,237.3 266,234 C266,230.7 268.7,228 272,228 L296,228 L296,216 L272,216 C268.7,216 266,213.3 266,210 C266,206.7 268.7,204 272,204 L296,204 L296,196 C296,174 278,156 256,156 Z" />
+    <!-- U-shaped cradle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M188,248 A68,68 0 0,0 324,248"
+        android:strokeWidth="16"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Stem and base -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M248,314 H264 V348 H248 Z M222,340 H290 A8,8 0 0,1 290,356 H222 A8,8 0 0,1 222,340 Z" />
+    <!-- Soundwave bars (left & right) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M150,206 A8,8 0 0,1 166,206 V288 A8,8 0 0,1 150,288 Z M116,232 A8,8 0 0,1 132,232 V262 A8,8 0 0,1 116,262 Z M346,206 A8,8 0 0,1 362,206 V288 A8,8 0 0,1 346,288 Z M380,232 A8,8 0 0,1 396,232 V262 A8,8 0 0,1 380,262 Z" />
+</vector>

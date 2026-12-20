@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_launcher_name">SGSS Voice Recorder</string>
+    <string name="confirm_recording_folder">You must confirm the folder where you want to save your recordings. Please press "OK" to continue.</string>
+    <string name="move_recordings">Move recordings</string>
+    <string name="move_recordings_to_new_folder_desc">You have existing recordings. Do you want to move them to your new folder?</string>
+    <string name="recording_saved_successfully">Recording saved successfully</string>
+    <string name="recording_too_short">Recording was too short to record!</string>
+    <string name="recording">Recording</string>
+    <string name="no_recordings_found">No recordings created by this app\nhave been found</string>
+    <string name="no_recordings_in_folder_found">No recordings have been found\nin the selected folder</string>
+    <string name="paused">Paused</string>
+    <string name="recorder">Recorder</string>
+    <string name="player">Player</string>
+    <!-- Confirmation dialog -->
+    <string name="discard_recording">Discard recording</string>
+    <string name="discard_recording_confirmation">Are you sure you want to discard the current recording? This cannot be undone.</string>
+    <string name="change_microphone_mode_confirmation">This changes how your device routes and processes audio. Results vary by device and can impact volume, noise, and other factors.</string>
+    <!-- Are you sure you want to delete 5 recordings? -->
+    <string name="delete_recordings_confirmation">Delete %s\?</string>
+    <plurals name="delete_recordings">
+        <item quantity="one">%d recording</item>
+        <item quantity="other">%d recordings</item>
+    </plurals>
+    <!-- Settings -->
+    <string name="save_recordings_in">Save recordings in</string>
+    <string name="filename_pattern">Filename pattern</string>
+    <string name="filename_pattern_must_contain_all">Must include all placeholders for unique filenames (%Y, %M, %D, %h, %m, %s)</string>
+    <string name="audio_source">Audio source</string>
+    <string name="microphone_mode">Microphone mode</string>
+    <string name="bitrate">Bitrate</string>
+    <string name="record_after_launch">Start recording automatically after launching the app</string>
+    <string name="keep_screen_on">Keep the screen on during recording</string>
+    <string name="sample_rate">Sample rate</string>
+    <!-- Settings Microphone mode selection -->
+    <string name="microphone_mode_camcorder">Camera (video)</string>
+    <string name="microphone_mode_voice_communication">Voice communication (auto gain)</string>
+    <string name="microphone_mode_voice_performance">Voice performance (low-latency)</string>
+    <string name="microphone_mode_voice_recognition">Voice recognition</string>
+    <string name="microphone_mode_unprocessed">Unprocessed (raw)</string>
+    <!-- FAQ -->
+    <string name="faq_1_title">Can I hide the notification icon during recording?</string>
+    <string name="faq_1_text">Well, it depends. While you use your device it is no longer possible to fully hide the notifications of apps like this.
+        If you check the proper setting item, the app will do its best to hide it. You can hide it on the lockscreen though, if you disable the displaying of sensitive notifications in your device settings.</string>
+    <!-- About & Branding Overrides -->
+    <string name="about_support_section">Support</string>
+    <string name="about_help_us">Support Developer</string>
+    <string name="about_socials">Community &amp; Links</string>
+    <string name="about_other">App Info</string>
+    <string name="email_developer">Email developer (walusimbileon2@gmail.com)</string>
+    <string name="donate_to_sgss">Donate to SGSS</string>
+    <string name="donate_to_fossify">Donate to SGSS</string>
+    <string name="donation_prompt">If you enjoy using SGSS Voice Recorder, please consider supporting development via SGSS.</string>
+    <string name="about_github">GitHub</string>
+    <string name="about_amazon_author">Amazon Author Page</string>
+    <string name="about_linkedin">LinkedIn</string>
+    <string name="about_sgss_linkedin">SGSS on LinkedIn</string>
+    <string name="about_discord">Join the community on Discord</string>
+    <string name="more_fossify_apps">More apps</string>
+    <string name="all_fossify_apps">All apps</string>
+    <string name="apply_to_all_apps">Apply theme to all apps</string>
+    <string name="global_theme_success">The current theme has been successfully applied.</string>
+    <string name="copyright">v %1$s\n© Walusimbi Leon / SGSS %2$d</string>
+    <string name="about_footer">SGSS Voice Recorder by Walusimbi Leon</string>
+    <string name="faq_2_text_commons">
+        <![CDATA[
+            Yes, of course. You can spread the word about the app or give good feedback and ratings. You can also help by translating the app or sharing suggestions.
+            Contact us at <a href="mailto:walusimbileon2@gmail.com">walusimbileon2@gmail.com</a> if you have any questions.
+        ]]>
+    </string>
+    <string name="contributors_label">
+        <![CDATA[
+            Thanks to everyone who contributed to and supported this app.
+            Contact us at <a href="mailto:walusimbileon2@gmail.com">walusimbileon2@gmail.com</a> if you have any questions or would like to contribute.
+        ]]>
+    </string>
+    <string name="pro_app_refund">If you have any questions or need assistance, please contact us at walusimbileon2@gmail.com.</string>
+</resources>

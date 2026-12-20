@@ -1,0 +1,113 @@
+name: Build SGSS Voice Recorder APK and Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_date:
+        description: 'Release date (defaults to YYYY.M.D UTC)'
+        required: false
+        default: ''
+      repo_display_name:
+        description: 'Optional release display prefix'
+        required: false
+        default: 'SGSS-Voice-Recorder'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set release metadata
+        id: meta
+        run: |
+          DATE_STR="${{ github.event.inputs.release_date }}"
+          if [ -z "$DATE_STR" ]; then
+            DATE_STR=$(date -u +"%Y.%-m.%-d")
+          fi
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          echo "release_date=${DATE_STR}" >> "$GITHUB_OUTPUT"
+          echo "repo_name=${REPO_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=Version-${DATE_STR}" >> "$GITHUB_OUTPUT"
+          echo "release_title=${REPO_NAME} Version-${DATE_STR}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Accept Android SDK licenses and install SDK 36
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "platform-tools"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate release signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/release-keystore.jks \
+            -alias sgssvoicerecorderkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass androidrelease \
+            -keypass androidrelease \
+            -dname "CN=Walusimbi-Leon, OU=SGSS, O=SGSS Voice Recorder, L=Kampala, C=UG"
+
+      - name: Build Foss Release APK
+        env:
+          SIGNING_KEY_ALIAS: sgssvoicerecorderkey
+          SIGNING_KEY_PASSWORD: androidrelease
+          SIGNING_STORE_FILE: release-keystore.jks
+          SIGNING_STORE_PASSWORD: androidrelease
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleFossRelease --no-daemon
+
+      - name: Package Release APK
+        id: apk
+        run: |
+          mkdir -p release-artifacts
+          APK_PATH=$(find app/build/outputs/apk/foss/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "No APK found!"
+            exit 1
+          fi
+          OUT_APK="release-artifacts/${{ steps.meta.outputs.repo_name }}-Version-${{ steps.meta.outputs.release_date }}.apk"
+          cp "$APK_PATH" "$OUT_APK"
+          echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_APK"
+
+      - name: Create GitHub Release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: ${{ steps.meta.outputs.release_title }}
+          body: |
+            Automated build of **${{ steps.meta.outputs.release_title }}** from `${{ github.repository }}`.
+
+            Includes:
+            - App rebranded to **SGSS Voice Recorder**
+            - Developer Email: `walusimbileon2@gmail.com`
+            - **Donate to SGSS**: https://donate-to-sgss.pages.dev/
+            - Amazon Author Page: https://www.amazon.com/author/walusimbileon
+            - GitHub: https://www.github.com/Walusimbi-Leon
+            - LinkedIn: https://www.linkedin.com/in/walusimbileon
+            - SGSS on LinkedIn: https://www.linkedin.com/company/sgss-org
+            - Join the community on Discord: https://discord.gg/sRdgEJmDwp
+          files: ${{ steps.apk.outputs.apk_path }}
+          draft: false
+          prerelease: false
